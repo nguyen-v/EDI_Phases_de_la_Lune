@@ -67,7 +67,9 @@ and camera mode to `camera_settings.json`, and the app loads that file on
 startup. Use `--settings-file path/to/settings.json` to store it somewhere else.
 The webpage also lets you switch between common camera resolutions and FPS
 values. On a Raspberry Pi 3, prefer `1920x1080` or `1280x720`.
-The `Courbe` controls apply an ffmpeg tone-curve filter. This can be CPU-heavy,
+The `Courbe` controls apply an ffmpeg tone-curve filter to the **camera feed only**
+(not to files in `videos/`). In `both` mode, video files play directly in `ffplay`
+without scaling or filters. This can be CPU-heavy on the camera path,
 especially on Raspberry Pi 3; use `1280x720` or `1920x1080` if the stream
 stutters.
 

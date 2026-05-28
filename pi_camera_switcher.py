@@ -163,7 +163,7 @@ INDEX_HTML = """
       <line x1="0" y1="100" x2="100" y2="0" stroke="#333" stroke-width="1" vector-effect="non-scaling-stroke"></line>
       <polyline id="curveLine" points="0,100 25,75 50,50 75,25 100,0" fill="none" stroke="#8ec8ff" stroke-width="2" vector-effect="non-scaling-stroke"></polyline>
     </svg>
-    <p class="curve-note">La courbe peut être plus lourde sur Raspberry Pi 3, car elle filtre l'image avant l'affichage.</p>
+    <p class="curve-note">La courbe s'applique uniquement au flux caméra, pas à la vidéo.</p>
 
     <label>
       <span class="row"><strong>Noirs</strong><output id="curveBlackValue"></output></span>
@@ -915,15 +915,7 @@ class WebStreamSwitcher:
         if self.video_path is None:
             return self._camera_command()
 
-        filters = [
-            f"fps={self.fps}",
-            f"scale={self.width}:{self.height}:force_original_aspect_ratio=decrease",
-            f"pad={self.width}:{self.height}:(ow-iw)/2:(oh-ih)/2",
-        ]
-        curve_filter = self._curve_filter()
-        if curve_filter is not None:
-            filters.append(curve_filter)
-
+        # No scaling, curves, or other filters on video files.
         return [
             "ffmpeg",
             "-hide_banner",
@@ -939,8 +931,8 @@ class WebStreamSwitcher:
             "-i",
             str(self.video_path),
             "-an",
-            "-vf",
-            ",".join(filters),
+            "-c:v",
+            "mjpeg",
             "-q:v",
             "5",
             "-f",
@@ -1048,6 +1040,25 @@ class FFplayWebSwitcher(WebStreamSwitcher):
         }
         self.source_started_at = 0.0
         self.source_restart_count = 0
+        self.direct_video_playback = False
+
+    def _direct_video_ffplay_command(self) -> list[str]:
+        if self.video_path is None:
+            return self._ffplay_command()
+
+        command = [
+            "ffplay",
+            "-hide_banner",
+            "-loglevel",
+            "warning",
+            "-noborder",
+            "-loop",
+            "0",
+        ]
+        if self.fullscreen:
+            command.append("-fs")
+        command.append(str(self.video_path))
+        return command
 
     def _ffplay_command(self) -> list[str]:
         command = [
@@ -1072,21 +1083,37 @@ class FFplayWebSwitcher(WebStreamSwitcher):
 
     def _start_mode(self, mode: str) -> None:
         self._stop_source_process()
+        if mode == "video" and self.video_path is not None:
+            self._stop_ffplay()
+            self.direct_video_playback = True
+            logging.info("Playing video directly with ffplay (no camera filters).")
+            self.ffplay_process = subprocess.Popen(
+                self._direct_video_ffplay_command(),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            self.current_mode = "video"
+            return
+
+        self.direct_video_playback = False
+        self._stop_ffplay()
         self._ensure_ffplay_process()
-        source_command = self._video_command() if mode == "video" else self._camera_command()
-        logging.info("Switching ffplay input to %s.", mode)
+        logging.info("Switching ffplay input to camera.")
         self.source_process = subprocess.Popen(
-            source_command,
+            self._camera_command(),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
         )
         self.source_started_at = time.monotonic()
-        self.current_mode = mode
+        self.current_mode = "camera"
 
     def update_capture(self, capture: dict[str, int]) -> None:
         old_fps = self.fps
         super().update_capture(capture)
+        if self.direct_video_playback:
+            return
         self._stop_source_process()
         if self.fps != old_fps:
             self._stop_processes()
@@ -1094,6 +1121,8 @@ class FFplayWebSwitcher(WebStreamSwitcher):
         self.current_mode = None
 
     def update_curve(self, _curve: dict[str, int]) -> None:
+        if self.direct_video_playback:
+            return
         self._stop_source_process()
         self.source_restart_count = 0
         self.current_mode = None
@@ -1147,11 +1176,13 @@ class FFplayWebSwitcher(WebStreamSwitcher):
                 self.source_process.wait(timeout=1)
         self.source_process = None
 
-    def _stop_processes(self) -> None:
-        self._stop_source_process()
+    def _stop_ffplay(self) -> None:
         if self.ffplay_process is not None and self.ffplay_process.poll() is None:
             if self.ffplay_process.stdin is not None:
-                self.ffplay_process.stdin.close()
+                try:
+                    self.ffplay_process.stdin.close()
+                except OSError:
+                    pass
             self.ffplay_process.terminate()
             try:
                 self.ffplay_process.wait(timeout=2)
@@ -1159,6 +1190,11 @@ class FFplayWebSwitcher(WebStreamSwitcher):
                 self.ffplay_process.kill()
                 self.ffplay_process.wait(timeout=2)
         self.ffplay_process = None
+
+    def _stop_processes(self) -> None:
+        self._stop_source_process()
+        self._stop_ffplay()
+        self.direct_video_playback = False
 
     def _publish_frame(self, frame: bytes) -> None:
         with self.frame_condition:
@@ -1189,6 +1225,13 @@ class FFplayWebSwitcher(WebStreamSwitcher):
                 if desired_mode != self.current_mode:
                     self._start_mode(desired_mode)
                     buffer = b""
+
+                if self.direct_video_playback:
+                    if self.ffplay_process is not None and self.ffplay_process.poll() is not None:
+                        logging.warning("ffplay video exited; restarting video playback.")
+                        self.current_mode = None
+                    time.sleep(0.1)
+                    continue
 
                 if self.source_process is None or self.source_process.stdout is None:
                     time.sleep(0.05)
