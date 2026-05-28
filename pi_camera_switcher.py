@@ -1040,25 +1040,6 @@ class FFplayWebSwitcher(WebStreamSwitcher):
         }
         self.source_started_at = 0.0
         self.source_restart_count = 0
-        self.direct_video_playback = False
-
-    def _direct_video_ffplay_command(self) -> list[str]:
-        if self.video_path is None:
-            return self._ffplay_command()
-
-        command = [
-            "ffplay",
-            "-hide_banner",
-            "-loglevel",
-            "warning",
-            "-noborder",
-            "-loop",
-            "0",
-        ]
-        if self.fullscreen:
-            command.append("-fs")
-        command.append(str(self.video_path))
-        return command
 
     def _ffplay_command(self) -> list[str]:
         command = [
@@ -1066,6 +1047,7 @@ class FFplayWebSwitcher(WebStreamSwitcher):
             "-hide_banner",
             "-loglevel",
             "warning",
+            "-noborder",
             "-fflags",
             "nobuffer",
             "-flags",
@@ -1083,45 +1065,29 @@ class FFplayWebSwitcher(WebStreamSwitcher):
 
     def _start_mode(self, mode: str) -> None:
         self._stop_source_process()
-        if mode == "video" and self.video_path is not None:
-            self._stop_ffplay()
-            self.direct_video_playback = True
-            logging.info("Playing video directly with ffplay (no camera filters).")
-            self.ffplay_process = subprocess.Popen(
-                self._direct_video_ffplay_command(),
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            self.current_mode = "video"
-            return
-
-        self.direct_video_playback = False
-        self._stop_ffplay()
         self._ensure_ffplay_process()
-        logging.info("Switching ffplay input to camera.")
+        source_command = self._video_command() if mode == "video" else self._camera_command()
+        logging.info("Switching ffplay input to %s.", mode)
         self.source_process = subprocess.Popen(
-            self._camera_command(),
+            source_command,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
         )
         self.source_started_at = time.monotonic()
-        self.current_mode = "camera"
+        self.current_mode = mode
 
     def update_capture(self, capture: dict[str, int]) -> None:
         old_fps = self.fps
         super().update_capture(capture)
-        if self.direct_video_playback:
-            return
         self._stop_source_process()
         if self.fps != old_fps:
-            self._stop_processes()
+            self._stop_ffplay()
         self.source_restart_count = 0
         self.current_mode = None
 
     def update_curve(self, _curve: dict[str, int]) -> None:
-        if self.direct_video_playback:
+        if self.current_mode == "video":
             return
         self._stop_source_process()
         self.source_restart_count = 0
@@ -1194,7 +1160,6 @@ class FFplayWebSwitcher(WebStreamSwitcher):
     def _stop_processes(self) -> None:
         self._stop_source_process()
         self._stop_ffplay()
-        self.direct_video_playback = False
 
     def _publish_frame(self, frame: bytes) -> None:
         with self.frame_condition:
@@ -1218,6 +1183,7 @@ class FFplayWebSwitcher(WebStreamSwitcher):
 
     def frame_loop(self) -> None:
         logging.info("Using combined ffplay + web preview backend.")
+        self._ensure_ffplay_process()
         buffer = b""
         try:
             while self.state.snapshot()["running"]:
@@ -1225,13 +1191,6 @@ class FFplayWebSwitcher(WebStreamSwitcher):
                 if desired_mode != self.current_mode:
                     self._start_mode(desired_mode)
                     buffer = b""
-
-                if self.direct_video_playback:
-                    if self.ffplay_process is not None and self.ffplay_process.poll() is not None:
-                        logging.warning("ffplay video exited; restarting video playback.")
-                        self.current_mode = None
-                    time.sleep(0.1)
-                    continue
 
                 if self.source_process is None or self.source_process.stdout is None:
                     time.sleep(0.05)
