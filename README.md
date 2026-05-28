@@ -193,3 +193,18 @@ sudo SSID="Phases-de-la-Lune" PASSWORD="lune12345" ./setup_hotspot_networkmanage
 
 Be careful running hotspot setup over SSH, because changing Wi-Fi can disconnect
 your session.
+
+To open the controls at `http://lune.local` without `:8080`, install an nginx
+reverse proxy:
+
+```bash
+chmod +x setup_nginx_lune.sh
+sudo ./setup_nginx_lune.sh
+```
+
+The app keeps listening on port `8080`; nginx serves it on port `80`. If you
+changed the app port in `/etc/default/phases-de-la-lune`, run:
+
+```bash
+sudo APP_PORT=8081 ./setup_nginx_lune.sh
+```

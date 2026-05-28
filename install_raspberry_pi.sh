@@ -30,7 +30,7 @@ sudo -u "${APP_USER}" "${APP_DIR}/.venv/bin/python" -m pip install flask numpy
 
 echo "Preparing app folders and permissions..."
 sudo -u "${APP_USER}" mkdir -p "${APP_DIR}/videos"
-chmod +x "${APP_DIR}/run_lune_service.sh" "${APP_DIR}/setup_lune_local.sh"
+chmod +x "${APP_DIR}/run_lune_service.sh" "${APP_DIR}/setup_lune_local.sh" "${APP_DIR}/setup_nginx_lune.sh"
 usermod -aG video,gpio,input "${APP_USER}" || true
 
 echo "Configuring mDNS hostname '${HOSTNAME}.local'..."
