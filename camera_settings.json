@@ -1,8 +1,8 @@
 {
   "controls": {
-    "brightness": 0.0,
-    "contrast": 0.0,
-    "saturation": 64.0,
+    "brightness": 23.0,
+    "contrast": 28.0,
+    "saturation": 0.0,
     "exposure": 333.0
   },
   "capture": {
