@@ -118,6 +118,14 @@ Runtime settings are written to:
 /etc/default/phases-de-la-lune
 ```
 
+The physical camera/video switch uses **BCM GPIO pin 17** with an internal
+pull-up. In `/etc/default/phases-de-la-lune` that is:
+
+```bash
+GPIO_PIN=17
+GPIO_PULL_UP=1
+```
+
 Edit that file to change camera index, GPIO pin, resolution, port, or fullscreen
 mode, then restart:
 
@@ -148,7 +156,7 @@ source .venv/bin/activate
 pip install flask numpy
 ```
 
-Run fullscreen with a GPIO switch on BCM pin `17`:
+Run fullscreen with the GPIO switch (same pin as production — BCM `17`):
 
 ```bash
 python pi_camera_switcher.py --gpio-pin 17 --gpio-pull-up
